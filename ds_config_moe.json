@@ -1,0 +1,12 @@
+{
+  "train_batch_size": 64,
+  "fp16": { "enabled": true },
+  "zero_optimization": { "stage": 2 },
+  "moe": {
+    "enabled": true,
+    "ep_size": 2,
+    "type": "dropless",
+    "min_capacity": 4,
+    "balanced_loss_weight": 0.001
+  }
+}

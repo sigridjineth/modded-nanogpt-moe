@@ -218,7 +218,7 @@ class MoE(nn.Module):
         self.num_experts = 16
         self.top_k       = 1
         assert 1 <= self.top_k <= self.num_experts, "`k` must be in [1, #experts]"
-        self.router_type  = 'hash'
+        self.router_type  = 'switch'
 
         assert self.router_type in ('hash', 'switch')
 
@@ -322,7 +322,7 @@ class GPT(nn.Module):
         self.lm_head = nn.Linear(config.n_embd, config.vocab_size, bias=False)
         self.lm_head.weight.data.zero_()
 
-    def forward(self, idx, targets=None, return_logits=True, aux_coeff=0.0):
+    def forward(self, idx, targets=None, return_logits=True, aux_coeff=0.05):
 
         # forward the GPT model itself
         x = self.transformer.wte(idx) # token embeddings of shape (b, t, n_embd)
@@ -457,12 +457,12 @@ class Hyperparameters:
     batch_size : int = 8*64 # batch size, in sequences, across all devices
     device_batch_size : int = 32 # batch size, in sequences, per device
     sequence_length : int = 1024 # sequence length, in tokens
-    num_iterations : int = 4578 # number of iterations to run
+    num_iterations : int = 100 # number of iterations to run
     warmup_iters : int = 0
     warmdown_iters : int = 1308 # number of iterations of linear warmup/warmdown for triangular or trapezoidal schedule
     weight_decay : float = 0.0
     # evaluation and logging hyperparams
-    val_loss_every : int = 125 # every how many steps to evaluate val loss? 0 for only at the end
+    val_loss_every : int = 50 # every how many steps to evaluate val loss? 0 for only at the end
     val_tokens : int = 10485760 # how many tokens of validation data? it's important to keep this fixed for consistent comparisons
     save_every : int = 0 # every how many steps to save the checkpoint? 0 for only at the end
 args = Hyperparameters()
@@ -668,7 +668,7 @@ for step in range(args.num_iterations + 1):
             x_val, y_val = val_loader.next_batch()
             with torch.no_grad():
                 with ctx:
-                    _, loss, total_aux, router_entropy, expert_balance, layer_router_entropy, layer_expert_balance = model(x_val, y_val, return_logits=False, aux_coeff=0.0)
+                    _, loss, total_aux, router_entropy, expert_balance, layer_router_entropy, layer_expert_balance = model(x_val, y_val, return_logits=False, aux_coeff=0.05)
                     val_loss += loss.detach()
                     val_router_entropy = val_router_entropy + router_entropy.detach()
                     val_expert_balance = val_expert_balance + expert_balance.detach()
@@ -700,7 +700,7 @@ for step in range(args.num_iterations + 1):
         model.zero_grad(set_to_none=True)
         gc.collect()
         with ctx:
-            _, loss_ce, total_aux_probe, _, _, _, _ = model(x_probe, y_probe, return_logits=False, aux_coeff=0.0)
+            _, loss_ce, total_aux_probe, _, _, _, _ = model(x_probe, y_probe, return_logits=False, aux_coeff=0.05)
         loss_ce.backward()
         ce_router_layer_grad_norms = []
         for li in range(raw_model.config.n_layer):
@@ -716,7 +716,7 @@ for step in range(args.num_iterations + 1):
         model.zero_grad(set_to_none=True)
         gc.collect()
         with ctx:
-            _, _, total_aux_probe, _, _, _, _ = model(x_probe, y_probe, return_logits=False, aux_coeff=0.0)
+            _, _, total_aux_probe, _, _, _, _ = model(x_probe, y_probe, return_logits=False, aux_coeff=0.05)
         # Backprop aux explicitly
         total_aux_probe.backward()
         aux_router_layer_grad_norms = []
@@ -788,7 +788,7 @@ for step in range(args.num_iterations + 1):
     for i in range(1, train_accumulation_steps+1):
         # forward pass
         with ctx:
-            _, loss, total_aux, router_entropy, expert_balance, layer_router_entropy, layer_expert_balance = model(x, y, return_logits=False, aux_coeff=0.0)
+            _, loss, total_aux, router_entropy, expert_balance, layer_router_entropy, layer_expert_balance = model(x, y, return_logits=False, aux_coeff=0.05)
             train_loss = loss.detach()
             router_entropy_sum = router_entropy_sum + router_entropy.detach()
             expert_balance_sum = expert_balance_sum + expert_balance.detach()
